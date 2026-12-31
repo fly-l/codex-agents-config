@@ -114,12 +114,14 @@ class UnifiedInstallTests(unittest.TestCase):
 
     def test_legacy_instructions_migrate_and_subagents_retire_with_backup(self):
         legacy_section = "# 多代理协作规则\n\n开始任务时，先读取与本指令文件同目录的 [SUBAGENTS.md](SUBAGENTS.md)，按其中的通用规则判断是否委派，并只使用当前宿主的配置。子代理遵守主代理传入的相关规则，不重复加载其他宿主配置。\n"
-        original_subagents = (ROOT / "tests/fixtures/legacy_subagents.txt").read_bytes()
+        original_subagents = (ROOT / "tests/fixtures/legacy_subagents.txt").read_bytes().replace(b"\r\n", b"\n")
         for host, source, name in (("codex", "AGENTS.md", "AGENTS.md"), ("claude", "CLAUDE.md", "CLAUDE.md"), ("pi", "PI.AGENTS.md", "AGENTS.md")):
             with self.subTest(host=host), tempfile.TemporaryDirectory() as temporary:
                 home = Path(temporary)
                 current = (ROOT / source).read_text(encoding="utf-8")
-                original = (current[:current.index("# 多代理协作")] + legacy_section).encode("utf-8")
+                previous = "".join(line for line in current.splitlines(keepends=True)
+                                   if not line.startswith("- 生成的 Markdown 文档"))
+                original = (previous[:previous.index("# 多代理协作")] + legacy_section).encode("utf-8")
                 if host == "claude":
                     original = original.replace(b"\n", b"\r\n")
                 subagents = original_subagents.replace(b"\n", b"\r\n") if host == "claude" else original_subagents
@@ -135,11 +137,12 @@ class UnifiedInstallTests(unittest.TestCase):
                 self.assertTrue(any(path.read_bytes() == original for path in (home / "backups").rglob(name)))
                 self.assertTrue(any(path.read_bytes() == subagents for path in (home / "backups").rglob("SUBAGENTS.md")))
                 before = self.snapshot(home)
-                self.assertEqual(self.run_install(home, "--host", host, "--apply").returncode, 0)
+                repeated = self.run_install(home, "--host", host, "--apply")
+                self.assertEqual(repeated.returncode, 0, repeated.stdout + repeated.stderr)
                 self.assertEqual(self.snapshot(home), before)
 
     def test_wrapped_original_subagents_retire_but_custom_content_survives(self):
-        original = (ROOT / "tests/fixtures/legacy_subagents.txt").read_bytes()
+        original = (ROOT / "tests/fixtures/legacy_subagents.txt").read_bytes().replace(b"\r\n", b"\n")
         wrapped = b"<!-- codex-agents-config:begin -->\n" + original.rstrip() + b"\n<!-- codex-agents-config:end -->\n"
         for content, keep in ((wrapped, False), (wrapped.replace(b"\n", b"\r\n"), False), (original + b"custom rule\n", True), (b"custom rule\n" + wrapped, True)):
             with self.subTest(keep=keep), tempfile.TemporaryDirectory() as temporary:

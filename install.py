@@ -23,11 +23,20 @@ import manage_installation as manager
 
 BEGIN = "<!-- codex-agents-config:begin -->"
 END = "<!-- codex-agents-config:end -->"
-# 仅识别上一版本完整原文（允许 CRLF 换行），不把定制内容当作仓库文件。
+# 仅识别已发布的完整原文（允许 CRLF 换行）。
 LEGACY_INSTRUCTIONS = {
-    "AGENTS.md": "40a320d16c87ed3ae481f1c0e40d8fe7ef9644faac6937c1a958e75c16f51c83",
-    "CLAUDE.md": "0f8f4731d39339ec72f1dc96a2b5848c7fe98b5eb937d5c05db9716be3a82f79",
-    "PI.AGENTS.md": "ae2a7bada58f4bc78cb168847c6dae070c6cdab9b9ca4073f8182c739c5d8769",
+    "AGENTS.md": {
+        "40a320d16c87ed3ae481f1c0e40d8fe7ef9644faac6937c1a958e75c16f51c83",
+        "0087b04f0626918689701b55793b4befd241394e14ef493039ea8a2ebc0bdebb",
+    },
+    "CLAUDE.md": {
+        "0f8f4731d39339ec72f1dc96a2b5848c7fe98b5eb937d5c05db9716be3a82f79",
+        "0bbb26c879d3176ca002c20c0f2ca82508a6bc3b8b99caeea4dd6a23976b4ebf",
+    },
+    "PI.AGENTS.md": {
+        "ae2a7bada58f4bc78cb168847c6dae070c6cdab9b9ca4073f8182c739c5d8769",
+        "be0edaff3092ff19d5de0c45beabbf77e505de61dddb695062381e81366961e1",
+    },
 }
 LEGACY_SUBAGENTS = "b8be65be9f668db912419f2a0d19a6c328cd09e525064f94f330acc8ca032aa5"
 
@@ -113,7 +122,7 @@ def plan(host: str, home: Path, merge: bool) -> list[tuple[Path, bytes | None]]:
     path = home / target
     manager._validate_write_location(path, home)
     existing = path.read_bytes() if path.exists() else None
-    if existing is not None and hashlib.sha256(existing.replace(b"\r\n", b"\n")).hexdigest() == LEGACY_INSTRUCTIONS[source]:
+    if existing is not None and hashlib.sha256(existing.replace(b"\r\n", b"\n")).hexdigest() in LEGACY_INSTRUCTIONS[source]:
         existing = None
     try:
         content = instruction_content((ROOT / source).read_bytes(), existing, merge)
