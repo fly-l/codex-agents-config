@@ -1,6 +1,6 @@
 # Codex、Claude Code 与 Pi 配置
 
-一套共用的项目长期记忆 Skills、生命周期 Hook 和轻量多代理协作原则。安装流程统一，主指令入口与 Hook 接入方式按宿主区分。
+一套共用的项目长期记忆 Skills 和生命周期 Hook。安装流程统一，主指令入口与 Hook 接入方式按宿主区分。
 
 ## 快速安装
 
@@ -10,7 +10,7 @@
 python3 install.py --apply
 ```
 
-默认安装 Codex：一次完成主指令、协作规则、两个 Skills、Hook 和 `features.hooks = true`，保留模型、API Key 和其他配置。Windows 安装了 Python Launcher 时可将 `python3` 换成 `py -3`；没有 `py` 命令时使用指向 Python 3.11+ 的 `python`。已有仓库直接运行上面一条命令；首次使用 Git 的 macOS / Linux / WSL 用户也可执行：
+默认安装 Codex：一次完成主指令、两个 Skills、Hook 和 `features.hooks = true`，保留模型、API Key 和其他配置。Windows 安装了 Python Launcher 时可将 `python3` 换成 `py -3`；没有 `py` 命令时使用指向 Python 3.11+ 的 `python`。已有仓库直接运行上面一条命令；首次使用 Git 的 macOS / Linux / WSL 用户也可执行：
 
 ```bash
 git clone https://github.com/fly-l/codex-agents-config.git && cd codex-agents-config && python3 install.py --apply
@@ -53,9 +53,9 @@ python3 install.py --merge-instructions --apply
 
 ### 从旧协作规则升级
 
-独立 `SUBAGENTS.md` 已退役，不再安装或要求每次任务读取。安装器可以精确识别上一版未修改的主指令，备份后替换为新版本。旧 `SUBAGENTS.md` 只有在完整原文匹配（兼容 LF / CRLF 换行）时才会备份并移除；带本安装器完整受管包装的原版也可识别。用户定制的文件、带额外内容的文件和符号链接一律保留并提示检查。
+主指令已移除多代理协作规则。重新安装会更新受管章节，或将可精确识别的旧版主指令备份后替换。旧 `SUBAGENTS.md` 只有在完整原文匹配（兼容 LF / CRLF 换行）时才会备份并移除；带本安装器完整受管包装的原版也可识别。用户定制的文件、带额外内容的文件和符号链接一律保留并提示检查。
 
-自定义主指令使用 `--merge-instructions` 时仍保留原文；如果原文引用旧 `SUBAGENTS.md`，安装器会提示人工检查，不能只追加新规则就假定旧调度约束已消失。未知旧版本也不会凭文件名覆盖。用户现有模型设置不自动迁移或删除，需要时请自行调整宿主配置。
+自定义主指令使用 `--merge-instructions` 时仍保留原文；用户内容中的旧协作规则需手动移除。若仍引用 `SUBAGENTS.md`，安装器会给出提示。用户现有模型设置不自动迁移或删除，需要时请自行调整宿主配置。
 
 Hook 引用本仓库和当前 Python 的绝对路径，**安装后不要移动 / 删除仓库或 Python 环境**。更新仓库后重跑安装命令，再运行 `--doctor`。静态检查通过不等于真实会话已生效，最终验收见“验证”。
 
@@ -102,8 +102,6 @@ https://github.com/fly-l/codex-agents-config.git
 └── tests/
 ```
 
-主指令仅内联三条协作原则：明确委派边界、协调写入、核验结果。宿主支持且有帮助时可用原生子代理，具体分工由宿主决定；通用协作规则不规定模型、推理强度、委派门槛或固定角色。
-
 ## 项目记忆配置
 
 在项目级指令文件中增加以下章节：Codex 与 Pi 使用 `AGENTS.md`（有 `AGENTS.override.md` 时优先），Claude Code 使用 `CLAUDE.md`。
@@ -117,7 +115,7 @@ https://github.com/fly-l/codex-agents-config.git
 - 自动审核：否
 ```
 
-`自动加载：否` 保持按需召回；设置为 `是` 时，SessionStart 才注入短 `当前状态.md`。`自动收集：是` 只登记待审核元数据。可按项目另开 `自动审核：是`：SessionStart 提示待审核元数据，由当前主代理在相关任务中限量核实并落盘；它不启动后台模型，也不自动把聊天当作事实。没有新会话或任务执行时，候选不会自行审核。
+`自动加载：否` 保持按需召回；设置为 `是` 时，SessionStart 才注入短 `当前状态.md`。`自动收集：是` 只登记待审核元数据。可按项目另开 `自动审核：是`：SessionStart 提示待审核元数据，在当前任务中限量核实并落盘；它不启动后台模型，也不自动把聊天当作事实。没有新会话或任务执行时，候选不会自行审核。
 
 审核提示默认最多 1,200 字符，包含在 SessionStart 默认 4,000 字符的总预算内。可分别用 `CODEX_MEMORY_REVIEW_CHARS`、`CLAUDE_MEMORY_REVIEW_CHARS`、`PI_MEMORY_REVIEW_CHARS` 调整审核提示预算。每会话先审核最多 1 条相关候选，明确要求整理时再扩批；缺证据保留 `pending`，完成复核与校验后才标记 `processed`。
 
@@ -207,7 +205,7 @@ claude doctor
 
 用户级指令为 `~/.claude/CLAUDE.md`，项目级为 `./CLAUDE.md`；Skills 分别位于 `~/.claude/skills/` 和 `./.claude/skills/`。运行 `/memory`、`/skills` 检查加载结果；首次创建顶层 Skill 目录后应重启会话。
 
-模型、供应商与子代理能力使用 Claude Code 当前宿主配置；本仓库不要求特定网关、模型标识或强制子代理设置。API Key 不得提交到 Git。
+模型和供应商使用 Claude Code 当前宿主配置；本仓库不要求特定网关或模型标识。API Key 不得提交到 Git。
 
 #### Hook
 
@@ -332,7 +330,7 @@ python Skills/project-memory/scripts/memory_store.py --vault-root "<Vault根目�
 按当前宿主调用 `project-memory-maintenance`：Codex 使用 `$project-memory-maintenance`，Claude Code 使用已发现的同名 Skill，Pi 使用 `/skill:project-memory-maintenance`。先手动运行一次：
 
 ```text
-使用 project-memory-maintenance Skill 维护当前项目知识库。先按需要执行项目或单模块审计；检查摘要缺失/过期、范围不符、待复核项、同主题冗余和状态链。不要因活跃记录少于 60 条就跳过。按小批次复核并合并，不得删除历史记录；写入由单一代理串行完成，子代理只提供候选与证据。完成后报告范围、摘要 path/module、前后指标和遗留待复核项。
+使用 project-memory-maintenance Skill 维护当前项目知识库。先按需要执行项目或单模块审计；检查摘要缺失/过期、范围不符、待复核项、同主题冗余和状态链。不要因活跃记录少于 60 条就跳过。按小批次复核、合并并串行写入，不得删除历史记录。完成后报告范围、摘要 path/module、前后指标和遗留待复核项。
 ```
 
 确认结果符合预期后，可让 Codex 把同一提示词配置为每周或每两周运行的自动化，并明确项目、时区与运行时间。项目记忆语义总结不挂到生命周期 Hook；标题 Hook 只处理当前对话标题。
@@ -344,7 +342,7 @@ python Skills/project-memory/scripts/memory_store.py --vault-root "<Vault根目�
 ## 自动记忆边界
 
 - SessionStart：只有 `自动加载：是` 时才读取短 `当前状态.md`。
-- 自动审核：独立开关，默认关闭；启用后 SessionStart 只提供有限候选元数据，审核由当前主代理执行，不新增模型进程。列表与审核操作见 [收件箱审核](Skills/project-memory/references/inbox-review.md)。
+- 自动审核：独立开关，默认关闭；启用后 SessionStart 只提供有限候选元数据，审核在当前任务中执行，不新增模型进程。列表与审核操作见 [收件箱审核](Skills/project-memory/references/inbox-review.md)。
 - Hook 输入使用 UTF-8；配置解析忽略 Markdown 围栏代码中的示例。
 - Stop（记忆）：每次回复结束只登记会话 ID、仓库位置和 transcript 路径等元数据；同一宿主、同一会话使用稳定候选文件，按轮次和 transcript 版本去重。已审核的同版本不重新置为待审核，新轮次才重新标记；不启动模型。
 - Stop（标题，仅 Codex Desktop）：后台先检查标题，已整理则跳过模型；需要整理时按 Skill 规则处理并读取核验。
@@ -377,7 +375,7 @@ Graphify 用于把代码、文档和配置构建为可查询图谱。安装和�
 | Claude Code | `graphify install` 注册 Skill；`graphify claude install` 写入项目指令 |
 | Pi | 通过可发现的 Skill 目录加载，如 `~/.agents/skills/` |
 
-在目标项目运行 `graphify .` 后，检查 `graphify-out/graph.html`、`GRAPH_REPORT.md` 与 `graph.json`。写入项目指令前先备份，之后检查 diff，保留现有协作与记忆规则。私有代码、文档和 API Key 的使用应遵循用户授权。
+在目标项目运行 `graphify .` 后，检查 `graphify-out/graph.html`、`GRAPH_REPORT.md` 与 `graph.json`。写入项目指令前先备份，之后检查 diff，保留现有项目与记忆规则。私有代码、文档和 API Key 的使用应遵循用户授权。
 
 ## 验证
 
