@@ -71,7 +71,7 @@ class AppTools:
 
     def read_thread(self, thread_id: str) -> dict:
         result = self.request("tools/call", {"name": "read_thread", "arguments": {
-            "threadId": thread_id, "turnLimit": 20, "includeOutputs": False,
+            "threadId": thread_id, "turnLimit": 10, "includeOutputs": False,
         }})
         if result.get("isError"):
             raise RuntimeError("read_thread_failed")

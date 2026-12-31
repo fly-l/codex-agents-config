@@ -82,6 +82,21 @@ class ConversationTitleHookTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             app.read_thread("target")
 
+    def test_mcp_read_respects_host_turn_limit(self) -> None:
+        app = object.__new__(worker.AppTools)
+        app.thread_id = "target"
+
+        def host_request(method, params):
+            # 桌面工具在边界拒绝超过十轮的读取请求。
+            if not 1 <= params["arguments"]["turnLimit"] <= 10:
+                return {"isError": True}
+            return {"content": [{"type": "text", "text": json.dumps({
+                "thread": {"id": "target", "createdAt": 1788589288}, "turns": []
+            })}]}
+
+        app.request = host_request
+        self.assertEqual(app.read_thread("target")["id"], "target")
+
     def test_missing_dependencies_are_diagnostic_without_spawning(self) -> None:
         with tempfile.TemporaryDirectory() as temp, \
              patch.dict(os.environ, {title_hook.LOG_ENV: temp, title_hook.APP_TOOLS_PIPE_ENV: ""}), \
