@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import tempfile
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
@@ -192,6 +193,40 @@ def read_frontmatter(path: Path, *, strict: bool = False) -> dict[str, Any]:
     return result
 
 
+def short_subject(text: str) -> str:
+    # 去掉路径分隔符、Windows 文件名和 Obsidian 双链中的特殊字符。
+    words = re.sub(r'[\s\x00-\x1f<>:"/\\|?*#^\[\].]+', " ", text)
+    return words.strip()[:32].rstrip()
+
+
+def available_note_path(folder: Path, stem: str) -> Path:
+    occupied = {path.name.casefold() for path in folder.glob("*")}
+    name = f"{stem}.md"
+    number = 2
+    while name.casefold() in occupied:
+        name = f"{stem}（{number}）.md"
+        number += 1
+    return folder / name
+
+
+def summary_path(root: Path, module: str | None, module_title: str | None = None) -> Path:
+    if module is None:
+        return root / "知识摘要.md"
+    folder = root / "模块摘要"
+    legacy = folder / f"{hashlib.sha256(module.encode('utf-8')).hexdigest()}.md"
+    if legacy.is_file():
+        return legacy
+    stem = f"{short_subject(module_title or module) or '模块'}摘要"
+    preferred = folder / f"{stem}.md"
+    # 英文模块可使用中文简称；后续按文件内的模块标识找回已分配的路径。
+    candidates = (p for p in folder.glob("*摘要*.md") if p != preferred)
+    for path in chain((preferred,), candidates):
+        metadata = read_frontmatter(path) if path.is_file() else {}
+        if metadata.get("kind") == "knowledge-summary" and metadata.get("module") == module:
+            return path
+    return available_note_path(folder, stem)
+
+
 def markdown_body(text: str) -> str:
     if text.startswith("---\n"):
         end = text.find("\n---\n", 4)
@@ -329,7 +364,7 @@ def render_index(
         path = str(item.get("path", ""))
         title = str(item.get("title", "")).replace("|", "\\|")[:120]
         row = (
-            f"| [[{path}|{record_id}]] | {item.get('type', '')} | "
+            f"| [[{path}\\|{record_id}]] | {item.get('type', '')} | "
             f"{item.get('status', '')} | {title} | {item.get('verified_at', '')} |"
         )
         candidate = "\n".join([*lines, *rows, row, "", overflow_note]) + "\n"
@@ -449,7 +484,7 @@ def render_history_index(project: str, records: list[dict[str, Any]]) -> str:
         path = str(item.get("path", ""))
         title = str(item.get("title", "")).replace("|", "\\|")
         lines.append(
-            f"| [[{path}|{record_id}]] | {item.get('type', '')} | "
+            f"| [[{path}\\|{record_id}]] | {item.get('type', '')} | "
             f"{item.get('status', '')} | {title} | {item.get('verified_at', '')} |"
         )
     return "\n".join(lines) + "\n"
@@ -495,18 +530,24 @@ def command_upsert(args: argparse.Namespace) -> None:
     modules = [item.strip() for item in args.module if item.strip()]
     requested_supersedes = [validate_id(item) for item in args.supersedes]
     digest = fingerprint(args.kind, args.title.strip(), body, modules)
-    target = root / KIND_DIRS[args.kind] / f"{record_id}.md"
-
-    existing = read_frontmatter(target) if target.exists() else {}
-    if args.expected_fingerprint and existing.get("fingerprint") != args.expected_fingerprint:
-        fail("现有记录指纹与 --expected-fingerprint 不一致，拒绝覆盖", 3)
-
     records = collect_records(root)
     records_by_id = {str(item.get("id")): item for item in records}
     if len(records_by_id) != len(records):
         fail("知识库存在重复 ID，请先修复重复记录")
-    if record_id in records_by_id and records_by_id[record_id]["path"] != target.relative_to(root).with_suffix("").as_posix():
-        fail(f"ID 已被其他分类记录占用：{record_id}")
+    existing = records_by_id.get(record_id, {})
+    if args.expected_fingerprint and existing.get("fingerprint") != args.expected_fingerprint:
+        fail("现有记录指纹与 --expected-fingerprint 不一致，拒绝覆盖", 3)
+    folder = root / KIND_DIRS[args.kind]
+    if existing:
+        target = root / f"{existing['path']}.md"
+        if target.parent != folder:
+            fail(f"ID 已被其他分类记录占用：{record_id}")
+    else:
+        stem = short_subject(args.title)
+        if not re.search(r"[\u3400-\u9fff]", stem):
+            label = {"api": "接口", "bug": "缺陷"}.get(args.kind, folder.name)
+            stem = f"{label}-{stem}" if stem else label
+        target = available_note_path(folder, stem)
     existing_supersedes = existing.get("supersedes", [])
     if not isinstance(existing_supersedes, list):
         existing_supersedes = []
@@ -792,6 +833,59 @@ def command_maintenance_audit(args: argparse.Namespace) -> None:
         fail("--module 不能为空")
     records = select_modules(collect_records(root), [module] if module else [])
     active = [item for item in records if item.get("status") in AUTHORITATIVE_STATUSES]
+    cutoff = dt.date.today() - dt.timedelta(days=args.stale_days)
+    stale_ids: list[str] = []
+    for item in active:
+        verified_at = item.get("verified_at")
+        if not valid_iso_date(verified_at):
+            fail(f"verified_at 不是合法日期：{item['id']} -> {verified_at}")
+        if dt.date.fromisoformat(verified_at) <= cutoff:
+            stale_ids.append(str(item["id"]))
+    target_summary = summary_path(root, module)
+    summary_metadata = read_frontmatter(target_summary) if target_summary.exists() else {}
+    source_ids = summary_metadata.get("source_records")
+    included_history = source_ids if isinstance(source_ids, list) and all(isinstance(value, str) for value in source_ids) else []
+    current_fingerprint = active_input_fingerprint(root, records, included_history)
+    summary_fingerprint = str(summary_metadata.get("source_fingerprint") or "")
+    summary_coverage = str(summary_metadata.get("coverage") or "partial")
+    summary_stale = not target_summary.exists() or summary_fingerprint != current_fingerprint
+    scope_errors: list[str] = []
+    if summary_metadata.get("project") != args.project:
+        scope_errors.append("摘要 project 与当前项目不匹配")
+    if "module" not in summary_metadata or summary_metadata["module"] != module:
+        scope_errors.append("摘要 module 与当前范围不匹配")
+    if summary_metadata.get("kind") != "knowledge-summary":
+        scope_errors.append("摘要 kind 无效")
+    if summary_metadata.get("coverage") not in ("partial", "complete"):
+        scope_errors.append("摘要 coverage 缺失或无效")
+    source_ids = summary_metadata.get("source_records")
+    if not isinstance(source_ids, list) or any(not isinstance(value, str) for value in source_ids):
+        scope_errors.append("摘要 source_records 必须是字符串列表")
+    else:
+        by_id = {str(item["id"]): item for item in records}
+        if len(set(source_ids)) != len(source_ids):
+            scope_errors.append("摘要 source_records 含重复 ID")
+        if any(value not in by_id or by_id[value].get("status") not in AUTHORITATIVE_STATUSES | HISTORICAL_STATUSES for value in source_ids):
+            scope_errors.append("摘要引用了不存在、越界或非权威来源")
+        if summary_coverage == "complete" and not {str(item["id"]) for item in active}.issubset(source_ids):
+            scope_errors.append("完整摘要未覆盖当前全部权威记录")
+    summary = {
+        "path": str(target_summary),
+        "module": module,
+        "exists": target_summary.exists(),
+        "updated": summary_metadata.get("updated"),
+        "source_fingerprint": summary_fingerprint,
+        "current_fingerprint": current_fingerprint,
+        "coverage": summary_coverage,
+        "stale": summary_stale,
+        "scope_valid": not scope_errors,
+        "scope_errors": scope_errors,
+        "usable": not summary_stale and summary_coverage == "complete" and not scope_errors,
+    }
+    if args.summary_only:
+        print(json.dumps({"ok": True, "summary": summary}, ensure_ascii=False))
+        return
+
     historical = [item for item in records if item.get("status") in HISTORICAL_STATUSES]
 
     grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -819,14 +913,6 @@ def command_maintenance_audit(args: argparse.Namespace) -> None:
         )
     candidates.sort(key=lambda item: int(item["records"]), reverse=True)
 
-    cutoff = dt.date.today() - dt.timedelta(days=args.stale_days)
-    stale_ids: list[str] = []
-    for item in active:
-        verified_at = item.get("verified_at")
-        if not valid_iso_date(verified_at):
-            fail(f"verified_at 不是合法日期：{item['id']} -> {verified_at}")
-        if dt.date.fromisoformat(verified_at) <= cutoff:
-            stale_ids.append(str(item["id"]))
     current = root / "当前状态.md"
     try:
         current_text = current.read_text(encoding="utf-8")
@@ -846,36 +932,6 @@ def command_maintenance_audit(args: argparse.Namespace) -> None:
         except (OSError, UnicodeError, json.JSONDecodeError):
             continue
 
-    summary_path = root / "知识摘要.md"
-    if module:
-        summary_path = root / "模块摘要" / f"{hashlib.sha256(module.encode('utf-8')).hexdigest()}.md"
-    summary_metadata = read_frontmatter(summary_path) if summary_path.exists() else {}
-    source_ids = summary_metadata.get("source_records")
-    included_history = source_ids if isinstance(source_ids, list) and all(isinstance(value, str) for value in source_ids) else []
-    current_fingerprint = active_input_fingerprint(root, records, included_history)
-    summary_fingerprint = str(summary_metadata.get("source_fingerprint") or "")
-    summary_coverage = str(summary_metadata.get("coverage") or "partial")
-    summary_stale = not summary_path.exists() or summary_fingerprint != current_fingerprint
-    scope_errors: list[str] = []
-    if summary_metadata.get("project") != args.project:
-        scope_errors.append("摘要 project 与当前项目不匹配")
-    if "module" not in summary_metadata or summary_metadata["module"] != module:
-        scope_errors.append("摘要 module 与当前范围不匹配")
-    if summary_metadata.get("kind") != "knowledge-summary":
-        scope_errors.append("摘要 kind 无效")
-    if summary_metadata.get("coverage") not in ("partial", "complete"):
-        scope_errors.append("摘要 coverage 缺失或无效")
-    source_ids = summary_metadata.get("source_records")
-    if not isinstance(source_ids, list) or any(not isinstance(value, str) for value in source_ids):
-        scope_errors.append("摘要 source_records 必须是字符串列表")
-    else:
-        by_id = {str(item["id"]): item for item in records}
-        if len(set(source_ids)) != len(source_ids):
-            scope_errors.append("摘要 source_records 含重复 ID")
-        if any(value not in by_id or by_id[value].get("status") not in AUTHORITATIVE_STATUSES | HISTORICAL_STATUSES for value in source_ids):
-            scope_errors.append("摘要引用了不存在、越界或非权威来源")
-        if summary_coverage == "complete" and not {str(item["id"]) for item in active}.issubset(source_ids):
-            scope_errors.append("完整摘要未覆盖当前全部权威记录")
     result = {
         "ok": True,
         "root": str(root),
@@ -892,24 +948,9 @@ def command_maintenance_audit(args: argparse.Namespace) -> None:
         "stale_active_records": len(stale_ids),
         "stale_sample_ids": stale_ids[: args.batch_size],
         "candidate_groups": candidates[: args.max_groups],
-        "summary": {
-            "path": str(summary_path),
-            "module": module,
-            "exists": summary_path.exists(),
-            "updated": summary_metadata.get("updated"),
-            "source_fingerprint": summary_fingerprint,
-            "current_fingerprint": current_fingerprint,
-            "coverage": summary_coverage,
-            "stale": summary_stale,
-            "scope_valid": not scope_errors,
-            "scope_errors": scope_errors,
-            "usable": not summary_stale and summary_coverage == "complete" and not scope_errors,
-        },
+        "summary": summary,
     }
-    if args.summary_only:
-        print(json.dumps({"ok": True, "summary": result["summary"]}, ensure_ascii=False))
-    else:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+    print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 def build_parser() -> argparse.ArgumentParser:

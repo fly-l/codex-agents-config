@@ -117,8 +117,7 @@ class MemoryQualityTests(unittest.TestCase):
         store = json.loads(self.run_store("maintenance-audit").stdout)["summary"]
         return maintenance, store
 
-    def change_source(self, root: Path, record_id: str, source: str) -> None:
-        path = root / "约定" / f"{record_id}.md"
+    def change_source(self, path: Path, source: str) -> None:
         text = re.sub(
             r'source: "[^"]*"',
             f'source: "{source}"',
@@ -129,7 +128,7 @@ class MemoryQualityTests(unittest.TestCase):
 
     def test_referenced_history_body_and_source_changes_stale_both_audits(self) -> None:
         root = self.init()
-        self.upsert("CONV-old", "旧约定", "old body")
+        old_path = Path(self.upsert("CONV-old", "旧约定", "old body")["path"])
         self.upsert(
             "CONV-new",
             "新约定",
@@ -143,13 +142,12 @@ class MemoryQualityTests(unittest.TestCase):
         self.assertFalse(fresh_maintenance["stale"])
         self.assertFalse(fresh_store["stale"])
 
-        self.change_source(root, "CONV-old", "changed-source")
+        self.change_source(old_path, "changed-source")
         source_changed_maintenance, source_changed_store = self.audit_summaries()
         self.assertTrue(source_changed_maintenance["stale"])
         self.assertTrue(source_changed_store["stale"])
 
         self.write_summary(root, "CONV-new", "CONV-old")
-        old_path = root / "约定" / "CONV-old.md"
         old_path.write_text(
             old_path.read_text(encoding="utf-8").replace("old body", "edited old body"),
             encoding="utf-8",
@@ -161,7 +159,7 @@ class MemoryQualityTests(unittest.TestCase):
     def test_unreferenced_history_change_does_not_stale_summary(self) -> None:
         root = self.init()
         self.upsert("CONV-old-used", "已引用旧约定", "used old body")
-        self.upsert("CONV-old-unused", "未引用旧约定", "unused old body")
+        unused = Path(self.upsert("CONV-old-unused", "未引用旧约定", "unused old body")["path"])
         self.upsert(
             "CONV-new",
             "当前约定",
@@ -188,7 +186,7 @@ class MemoryQualityTests(unittest.TestCase):
         )
         self.write_summary(root, "CONV-new", "CONV-old-used")
 
-        self.change_source(root, "CONV-old-unused", "unreferenced-source-changed")
+        self.change_source(unused, "unreferenced-source-changed")
         maintenance, store = self.audit_summaries()
         self.assertFalse(maintenance["stale"])
         self.assertTrue(maintenance["usable"])

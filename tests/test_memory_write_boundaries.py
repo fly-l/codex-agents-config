@@ -39,6 +39,42 @@ class MemoryWriteBoundaryTests(unittest.TestCase):
     def snapshot(self) -> dict[str, bytes]:
         return {str(path.relative_to(self.root)): path.read_bytes() for path in self.root.rglob("*.md")}
 
+    def test_chinese_note_names_remain_stable_across_title_collisions_and_edits(self) -> None:
+        first = self.upsert("ONE", "首次确认")
+        path = Path(first["path"])
+        self.assertEqual(path.name, "接口规则.md")
+        other = self.upsert("TWO", "同名的另一条记录")
+        self.assertEqual(Path(other["path"]).name, "接口规则（2）.md")
+        edited = self.upsert("ONE", "补充来源", "--title", "接口分页规则",
+                             "--expected-fingerprint", first["fingerprint"])
+        self.assertEqual(edited["path"], first["path"])
+        saved = self.run_store("search", "--query", "接口分页规则")["records"][0]
+        self.assertEqual((saved["id"], saved["path"]), ("ONE", "约定/接口规则"))
+        self.assertIn(r"[[约定/接口规则\|ONE]]", (self.root / "索引.md").read_text(encoding="utf-8"))
+        self.assertTrue(self.run_store("validate")["ok"])
+
+    def test_existing_id_filename_is_updated_in_place_and_linked_in_history(self) -> None:
+        first = self.upsert("OLD", "旧版", "--verified-at", "2025-01-01")
+        legacy = self.root / "约定" / "OLD.md"
+        Path(first["path"]).rename(legacy)
+        result = self.upsert("OLD", "补充证据", "--title", "已有记录",
+                             "--expected-fingerprint", first["fingerprint"])
+        self.assertEqual(Path(result["path"]), legacy)
+        self.assertEqual(self.run_store("search", "--query", "OLD")["records"][0]["verified_at"], "2025-01-01")
+        self.upsert("NEW", "现行规则", "--supersedes", "OLD")
+        self.assertIn(r"[[约定/OLD\|OLD]]", (self.root / "历史索引.md").read_text(encoding="utf-8"))
+        self.assertTrue(self.run_store("validate")["ok"])
+
+    def test_long_titles_and_technical_names_make_short_safe_filenames(self) -> None:
+        title = "../接口/[分页]#规则|" + "很长的标题" * 20
+        first = Path(self.upsert("LONG", "边界", "--title", title)["path"])
+        self.assertEqual(first.parent, self.root / "约定")
+        self.assertTrue(first.stem.startswith("接口 分页 规则"))
+        self.assertEqual(len(first.stem), 32)
+        self.assertNotRegex(first.stem, r'[<>:"/\\|?*#^\[\]]')
+        technical = self.upsert("API", "调用规则", "--kind", "api", "--title", "GetToken")
+        self.assertEqual(Path(technical["path"]).name, "接口-GetToken.md")
+
     def test_draft_cannot_retire_current_fact(self) -> None:
         self.upsert("OLD", "当前规则")
         before = self.snapshot()

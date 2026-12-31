@@ -570,11 +570,7 @@ class MemoryRetrievalTests(unittest.TestCase):
                     "complete",
                 ).stdout
             )
-            expected_path = (
-                root
-                / "模块摘要"
-                / f"{hashlib.sha256('A'.encode('utf-8')).hexdigest()}.md"
-            )
+            expected_path = root / "模块摘要" / "A摘要.md"
             self.assertEqual(written["path"], str(expected_path))
             self.assertTrue(expected_path.exists())
 
@@ -854,11 +850,7 @@ class MemoryRetrievalTests(unittest.TestCase):
                 "--coverage",
                 "complete",
             )
-            summary_path = (
-                root
-                / "模块摘要"
-                / f"{hashlib.sha256('memory'.encode('utf-8')).hexdigest()}.md"
-            )
+            summary_path = root / "模块摘要" / "memory摘要.md"
             before_rejected_write = summary_path.read_bytes()
             rejected = self.run_maintenance(
                 vault,

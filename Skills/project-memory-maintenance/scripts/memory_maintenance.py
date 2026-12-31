@@ -21,6 +21,7 @@ MEMORY_SCRIPTS = Path(__file__).resolve().parents[2] / "project-memory" / "scrip
 sys.path.insert(0, str(MEMORY_SCRIPTS))
 
 from memory_inbox import candidate_lock
+from memory_store import summary_path
 
 
 KIND_DIRS = {
@@ -205,12 +206,6 @@ def select_module(records: list[dict[str, Any]], module: str | None) -> list[dic
         record for record in records
         if not record["module"] or "global" in record["module"] or module in record["module"]
     ]
-
-
-def summary_path(root: Path, module: str | None) -> Path:
-    if module is None:
-        return root / "知识摘要.md"
-    return root / "模块摘要" / f"{hashlib.sha256(module.encode('utf-8')).hexdigest()}.md"
 
 
 def features(value: str) -> set[str]:
@@ -618,7 +613,7 @@ def render_index(project: str, records: list[dict[str, Any]]) -> str:
     for item in ordered[:ACTIVE_INDEX_MAX_RECORDS]:
         title = item["title"].replace("|", "\\|")[:120]
         row = (
-            f"| [[{item['relative_path']}|{item['id']}]] | {item['type']} | "
+            f"| [[{item['relative_path']}\\|{item['id']}]] | {item['type']} | "
             f"{item['status']} | {title} | {item['verified_at']} |"
         )
         candidate = "\n".join([*lines, *rows, row, "", overflow_note]) + "\n"
@@ -652,7 +647,7 @@ def render_history_index(project: str, records: list[dict[str, Any]]) -> str:
     ):
         title = item["title"].replace("|", "\\|")
         lines.append(
-            f"| [[{item['relative_path']}|{item['id']}]] | {item['type']} | "
+            f"| [[{item['relative_path']}\\|{item['id']}]] | {item['type']} | "
             f"{item['status']} | {title} | {item['verified_at']} |"
         )
     return "\n".join(lines) + "\n"
@@ -711,6 +706,8 @@ def command_supersede(args: argparse.Namespace) -> None:
 
 
 def command_write_summary(args: argparse.Namespace) -> None:
+    if args.module_title is not None and (not args.module or not args.module_title.strip()):
+        fail("--module-title 需要同时指定 --module 和非空模块简称")
     root = knowledge_root(args.vault_root, args.project)
     records = select_module(collect_records(root), args.module)
     by_id = {record["id"]: record for record in records}
@@ -761,7 +758,7 @@ def command_write_summary(args: argparse.Namespace) -> None:
         "> 这是导航摘要；实现和决策仍以当前代码、测试及链接的原子记录为准。\n\n"
         f"{body}\n"
     )
-    target = summary_path(root, args.module)
+    target = summary_path(root, args.module, args.module_title)
     atomic_write(target, content)
     print(
         json.dumps(
@@ -881,6 +878,7 @@ def build_parser() -> argparse.ArgumentParser:
     summary.add_argument("--source-id", action="append", default=[])
     summary.add_argument("--include-retired", action="store_true")
     summary.add_argument("--coverage", choices=["partial", "complete"], default="partial")
+    summary.add_argument("--module-title", help="新文件使用的中文模块简称，例如 orders 的简称为订单")
     summary.add_argument("--max-lines", type=int, default=80)
     summary.add_argument("--max-chars", type=int, default=6000)
     summary.set_defaults(func=command_write_summary)

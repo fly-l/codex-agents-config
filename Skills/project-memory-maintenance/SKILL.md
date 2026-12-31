@@ -19,6 +19,7 @@ description: 定期审计、总结和去重项目长期记忆，缩小 project-m
 - 按 [合并规则](references/consolidation.md) 小批次复核候选。用当前代码、测试、提交或用户确认确认事实；`proposed` 不得自动提升为权威状态，冲突不得猜选。
 - 写入由指定的唯一代理串行完成：纯措辞沿用原 ID，实质变化新建 ID 并设置 `supersedes`；更新时传入 `--expected-fingerprint`。不删除原子记录，已处理收件箱只能可恢复归档。
 - 只有摘要确实需要重建时运行 `write-summary`；正文不超过 6,000 字符和 80 行，`coverage: complete` 只表示当前审计范围完整。最后运行 `validate`，按同一范围再次审计并报告前后指标、摘要 `path`/`module`、跳过冲突和待复核项。
+- 新建模块摘要时，若模块标识是英文或路径，使用 `--module-title` 传入简短的中文业务名称，例如 `--module orders --module-title 订单` 生成 `订单摘要.md`。检索与审计继续使用 `orders`。
 
 ## 约束
 

@@ -484,7 +484,7 @@ class MemorySystemTests(unittest.TestCase):
             self.assertEqual(json.loads(consolidated.stdout)["superseded"], ["ARCH-memory-v1"])
 
             root = vault / project / "知识库"
-            old = (root / "架构" / "ARCH-memory-v1.md").read_text(encoding="utf-8")
+            old = (root / "架构" / "旧召回结构.md").read_text(encoding="utf-8")
             active_index = (root / "索引.md").read_text(encoding="utf-8")
             history_index = (root / "历史索引.md").read_text(encoding="utf-8")
             self.assertIn('status: "superseded"', old)
@@ -581,7 +581,7 @@ class MemorySystemTests(unittest.TestCase):
                 / project
                 / "知识库"
                 / "架构"
-                / "ARCH-summary-source.md"
+                / "摘要来源.md"
             )
             original_record = record.read_text(encoding="utf-8")
             record.write_text(

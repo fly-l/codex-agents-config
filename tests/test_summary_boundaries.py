@@ -25,16 +25,6 @@ MAINTENANCE = (
     / "memory_maintenance.py"
 )
 
-KIND_DIRS = {
-    "decision": "决策",
-    "bug": "Bug",
-    "api": "API",
-    "architecture": "架构",
-    "convention": "约定",
-    "environment": "环境",
-}
-
-
 def load_maintenance():
     spec = importlib.util.spec_from_file_location("summary_boundary_maintenance", MAINTENANCE)
     if spec is None or spec.loader is None:
@@ -145,8 +135,7 @@ class SummaryBoundaryTests(unittest.TestCase):
         ]
         for module in modules or []:
             args.extend(["--module", module])
-        self.run_store(vault, project, *args)
-        return vault / project / "知识库" / KIND_DIRS[kind] / f"{record_id}.md"
+        return Path(json.loads(self.run_store(vault, project, *args).stdout)["path"])
 
     def write_summary(
         self,
@@ -180,11 +169,32 @@ class SummaryBoundaryTests(unittest.TestCase):
             args.extend(["--module", module])
         return json.loads(self.run_maintenance(vault, project, *args).stdout)
 
-    def summary_path(self, root: Path, module: str | None = None) -> Path:
-        if module is None:
-            return root / "知识摘要.md"
-        digest = hashlib.sha256(module.encode("utf-8")).hexdigest()
-        return root / "模块摘要" / f"{digest}.md"
+    def test_module_names_share_chinese_alias_and_keep_legacy_summary_links(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            vault = Path(temp)
+            project = "模块命名"
+            root = self.init(vault, project)
+            self.upsert(vault, project, kind="convention", record_id="GLOBAL", title="通用约定",
+                        body="模块通用", modules=["global"])
+            body = vault / "摘要正文.md"
+            body.write_text("遵循通用约定 GLOBAL。", encoding="utf-8")
+            args = ("--body-file", str(body), "--source-id", "GLOBAL", "--coverage", "complete")
+            folder = root / "模块摘要"
+            for module, name in (("orders", "订单摘要.md"), ("orders/v2", "订单摘要（2）.md")):
+                result = self.run_maintenance(vault, project, "write-summary", "--module", module,
+                                              "--module-title", "订单", *args)
+                self.assertEqual(Path(json.loads(result.stdout)["path"]), folder / name)
+
+            legacy = folder / f"{hashlib.sha256(b'orders').hexdigest()}.md"
+            (folder / "订单摘要.md").rename(legacy)
+            for module, expected in (("orders", legacy), ("orders/v2", folder / "订单摘要（2）.md")):
+                light = self.run_store(vault, project, "maintenance-audit", "--summary-only", "--module", module)
+                for summary in (self.audit(vault, project, module=module)["summary"], json.loads(light.stdout)["summary"]):
+                    self.assertTrue(summary["usable"])
+                    self.assertEqual(Path(summary["path"]), expected)
+                updated = self.run_maintenance(vault, project, "write-summary", "--module", module, *args)
+                self.assertEqual(Path(json.loads(updated.stdout)["path"]), expected)
+            self.assertEqual(len(list(folder.glob("*.md"))), 2)
 
     def test_summary_scope_rejects_cross_project_copy_and_wrong_module(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -244,16 +254,15 @@ class SummaryBoundaryTests(unittest.TestCase):
             )
             module_body = base / "module-summary.md"
             module_body.write_text("A 摘要：ARCH-scope-a\n", encoding="utf-8")
-            self.write_summary(
+            written = self.write_summary(
                 vault,
                 "模块范围",
                 module_body,
                 "ARCH-scope-a",
                 module="A",
             )
-            target = self.summary_path(root, "B")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(self.summary_path(root, "A").read_bytes())
+            target = root / "模块摘要" / f"{hashlib.sha256(b'B').hexdigest()}.md"
+            target.write_bytes(Path(written["path"]).read_bytes())
 
             wrong_module = self.audit(vault, "模块范围", module="B")
             self.assertFalse(wrong_module["summary"]["scope_valid"])
